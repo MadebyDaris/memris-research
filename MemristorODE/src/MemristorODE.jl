@@ -18,7 +18,7 @@ using Printf
 export ThresholdParams, VTEAMParams, CrossbarArray
 
 # Export ODE and dynamics functions
-export memristor_ode!, vteam_dynamics!
+export memristor_ode!, vteam_dynamics!, vteam_dwdt, vteam_window, check_vteam_params
 
 # Export simulation functions
 export simulate_memristor, simulate_vteam

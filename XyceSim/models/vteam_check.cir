@@ -1,0 +1,12 @@
+* VTEAM check: memristor.va with model=4, window_type=0 (the ddt()-integrated path),
+* and the same parameters as MemristorODE's VTEAMParams() defaults
+* (Technion "Manual for Using Memristor Models", VTEAM column). See README.md.
+.MODEL vteam MEMRISTOR level=1 MODEL=4 WINDOW_TYPE=0 IV_RELATION=0
++ RON=50 ROFF=1000 D=3e-9 X_ON=0 X_OFF=3e-9
++ K_ON=-10 K_OFF=5e-4 ALPHA_ON=3 ALPHA_OFF=1 V_ON=-0.2 V_OFF=0.02
++ INIT_STATE=0.5
+V1 p 0 SIN(0 1 50e6 0 0 0)
+YMEMRISTOR m1 p 0 w vteam
+.TRAN 0.01n 60n 0 0.01n
+.PRINT TRAN FORMAT=CSV V(p) I(V1) N(YMEMRISTOR!M1_x_node)
+.END

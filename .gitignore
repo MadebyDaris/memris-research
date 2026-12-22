@@ -14,3 +14,7 @@
 # Editor / OS
 .vscode/
 .DS_Store
+
+# Plugin builds
+/XyceSim/models/build/
+/XyceSim/models/*.cir.csv
