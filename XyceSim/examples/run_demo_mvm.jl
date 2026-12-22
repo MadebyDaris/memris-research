@@ -73,8 +73,8 @@ function demo()
     @assert Jyce.simulation_success(result) Jyce.simulation_error_message(result)
     prn_file = isfile(prn) ? prn : String(Jyce.simulation_prn_file_path(result))
 
-    # Construct a CrossbarArray object with same G represented as w
-    cb = CrossbarArray(rows, cols, MemristorParams(Ron, Roff, 3e-9, 1e-15), w, netlist, prn_file)
+    # Construct a XyceCrossbar object with same G represented as w
+    cb = XyceCrossbar(rows, cols, MemristorParams(Ron, Roff, 3e-9, 1e-15), w, netlist, prn_file)
 
     # Read data and generate validation plots
     data = Jyce.read_simulation_data(prn_file)

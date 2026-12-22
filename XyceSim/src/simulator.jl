@@ -8,6 +8,8 @@ module Simulator
 using Jyce
 using Printf
 
+export create_simulator
+
 """
     create_simulator(; sub_path::String = "./memristor_model.sub", plugin_path::String = "")
 

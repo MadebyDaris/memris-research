@@ -12,8 +12,8 @@ using Test
     @test params.D == 3e-9
     @test params.uv == 1e-15
     
-    # Test CrossbarArray creation
-    xbar = XyceSim.CrossbarArray(4, 4, params)
+    # Test XyceCrossbar creation
+    xbar = XyceSim.create_crossbar_array(4, 4; params = params)
     @test xbar.rows == 4
     @test xbar.cols == 4
     @test xbar.memristor_params.Ron == 1e3

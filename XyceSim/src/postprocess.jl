@@ -10,16 +10,18 @@ using Plots
 using Statistics
 using Printf
 
+using ..Netlist: XyceCrossbar
+
 export run_crossbar, run_and_plot_crossbar
 
 """
-    run_crossbar(sim::Jyce.XyceSimulator, crossbar::CrossbarArray; prn_path::String="")
+    run_crossbar(sim::Jyce.XyceSimulator, crossbar::XyceCrossbar; prn_path::String="")
 
 Run a crossbar netlist using pure Jyce (native backend).
 
 Writes a stable PRN file (avoids /tmp cleanup issues) and returns the path.
 """
-function run_crossbar(sim::Jyce.XyceSimulator, crossbar::CrossbarArray; prn_path::String="")
+function run_crossbar(sim::Jyce.XyceSimulator, crossbar::XyceCrossbar; prn_path::String="")
     # Load netlist into sim (string-based for pure Jyce)
     loaded = Jyce.loadNetlistString(sim, crossbar.netlist)
     @assert loaded "Failed to load crossbar netlist string"
@@ -37,7 +39,7 @@ end
 """
     run_and_plot_crossbar(
         sim::Jyce.XyceSimulator,
-        crossbar::CrossbarArray;
+        crossbar::XyceCrossbar;
         prn_path::String = "",
         nodes::Vector{String} = ["V(in_1)", "V(out_1)"]
     )
@@ -48,7 +50,7 @@ Returns the PRN path and a NamedTuple of plots.
 """
 function run_and_plot_crossbar(
     sim::Jyce.XyceSimulator,
-    crossbar::CrossbarArray;
+    crossbar::XyceCrossbar;
     prn_path::String = "",
     nodes::Vector{String} = ["V(in_1)", "V(out_1)"]
 )
@@ -83,11 +85,11 @@ function run_and_plot_crossbar(
 end
 
 """
-    generate_crossbar_validation_plots(data, crossbar::CrossbarArray, prn_file::String; outdir::String = joinpath(@__DIR__, "figures"))
+    generate_crossbar_validation_plots(data, crossbar::XyceCrossbar, prn_file::String; outdir::String = joinpath(@__DIR__, "figures"))
 
 Generate validation plots for crossbar simulation results.
 """
-function generate_crossbar_validation_plots(data, crossbar::CrossbarArray, prn_file::String; outdir::String = joinpath(@__DIR__, "figures"))
+function generate_crossbar_validation_plots(data, crossbar::XyceCrossbar, prn_file::String; outdir::String = joinpath(@__DIR__, "figures"))
     # Read data frame if necessary
     df = isa(data, String) ? Jyce.read_simulation_data(data) : data
 

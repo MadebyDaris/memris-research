@@ -9,7 +9,7 @@ using Printf
 using Random
 using LinearAlgebra
 
-export MemristorParams, CrossbarArray
+export MemristorParams, XyceCrossbar
 export create_crossbar_array, create_crossbar_array_subckt
 export write_netlist
 
@@ -26,11 +26,11 @@ Base.@kwdef struct MemristorParams
 end
 
 """
-    CrossbarArray
+    XyceCrossbar
 
 Crossbar array structure for Xyce simulation.
 """
-struct CrossbarArray
+struct XyceCrossbar
     rows::Int
     cols::Int
     memristor_params::MemristorParams
@@ -116,7 +116,7 @@ function create_crossbar_array(
     netlist = String(take!(io))
     
     prn_file = isempty(file_name) ? "" : file_name
-    return CrossbarArray(rows, cols, params, memristor_values, netlist, prn_file)
+    return XyceCrossbar(rows, cols, params, memristor_values, netlist, prn_file)
 end
 
 """
@@ -207,15 +207,15 @@ function create_crossbar_array_subckt(
 
     netlist = String(take!(io))
     prn_file = isempty(file_name) ? "" : file_name
-    return CrossbarArray(rows, cols, params, memristor_values, netlist, prn_file)
+    return XyceCrossbar(rows, cols, params, memristor_values, netlist, prn_file)
 end
 
 """
-    write_netlist(crossbar::CrossbarArray, output_path::String)
+    write_netlist(crossbar::XyceCrossbar, output_path::String)
 
 Write the generated netlist to disk.
 """
-function write_netlist(crossbar::CrossbarArray, output_path::String)
+function write_netlist(crossbar::XyceCrossbar, output_path::String)
     open(output_path, "w") do io
         write(io, crossbar.netlist)
     end

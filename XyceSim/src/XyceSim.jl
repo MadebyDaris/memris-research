@@ -9,7 +9,7 @@ using Jyce
 using Printf
 
 # Export types and functions from submodules
-export MemristorParams, CrossbarArray
+export MemristorParams, XyceCrossbar
 export create_simulator
 export create_crossbar_array, create_crossbar_array_subckt
 export write_netlist
@@ -19,5 +19,8 @@ export run_crossbar, run_and_plot_crossbar
 include("simulator.jl")
 include("netlist.jl")
 include("postprocess.jl")
+
+# Bring the submodules' exports into XyceSim, so `using XyceSim` sees them.
+using .Simulator, .Netlist, .Postprocess
 
 end # module
