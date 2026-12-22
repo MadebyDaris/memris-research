@@ -1,0 +1,10 @@
+project:
+  output-dir: .
+  render:
+    - "*.qmd"
+#    - "!paper_figures.ipynb"
+#    - "!figure_generation.jl"
+
+format:
+  ieee-pdf: default
+  ieee-html: default

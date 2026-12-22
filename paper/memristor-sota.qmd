@@ -1,0 +1,710 @@
+---
+title: "Memristive Computing: Device Physics, Crossbar Architectures, and Scalable Simulation"
+format:
+  ieee-pdf:
+    keep-tex: true
+    tbl-cap-location: top
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{tikz}
+        \usepackage{circuitikz}
+        \usetikzlibrary{arrows.meta, positioning, fit, backgrounds, patterns, calc, decorations.pathreplacing}
+    tables: false
+  ieee-html: default
+tbl-colwidths: false
+execute:
+  enabled: false
+# jupyter: julia-1.11
+author:
+  - id: didirene
+    name: Daris Idirene
+    affiliations:
+      - name: Université Paris-Saclay
+        department: Faculté des Sciences
+        city: Paris / Orsay
+        country: France
+        postal-code: 91140
+    email: daris.idirene@gmail.com
+    url: https://madebydaris.github.io/
+    membership: "Undergraduate Student in E3A Université Paris-Saclay"
+    attributes:
+      corresponding: true
+    bio: |
+      Student in electronics, electrical energy engineering and control systems, interested in computation and semiconductor physics.
+abstract: |
+   Today's memory systems relying on 'The von Neumann architecture' face a critical memory wall, precisely with failures in energy and latency costs of data movement dominating modern computation. The memristor, a nonlinear, non-volatile two-terminal device can be used to implement Compute-in-Memory (CIM) by collocating storage and analog matrix-vector multiplication within a crossbar array. This paper provides a circuit-designer-oriented review of memristive computing, looking at how it can be implemented and current failings in the technology, starting by covering resistive switching physics, then moving onto passive (0T1R) and active (1T1R) crossbar topologies, and the principal non-idealities that constrain large-scale deployment. We further present a scalable simulation framework combining LTspice for device-level validation, a Julia-based Modified Nodal Analysis engine for arrays up to $512 \times 512$, and Xyce integration via the Xyce bindings with Julia for SPICE-accurate verification. Differentiable simulation through ForwardDiff.jl enables hardware-aware gradient computation directly through the physical device model. Benchmarks show close agreement between Xyce and SPICE at small scale, with Xyce handling $512 \times 512$ arrays in under one second versus hours in traditional SPICE.
+keywords: [Memristor, RRAM, Neuromorphic Computing, Crossbar Array, Compute-in-Memory, SPICE Simulation, Julia, Xyce]
+
+bibliography: bibliography.bib
+date: 2026-01-01
+citation:
+  container-title: GitHub
+  page: 1-7
+  type: software
+  issued: 2026-01-01
+  url: https://github.com/madebydaris/memristor-research
+---
+
+# Introduction {#sec-intro}
+
+[T]{.IEEEPARstart}[he]{} von Neumann architecture, which separates computation from storage, has underpinned computing for several decades. With developing deep learning workloads scaling up to billions of parameters, this separation has become the dominant bottleneck: data movement between CPU and DRAM now consumes roughly 100$\times$ more energy than the arithmetic operations themselves [@smittalreramsurvey]. This *memory wall*, compounded by the *power wall* of CMOS scaling, motivates a fundamental shift.
+
+Compute-in-Memory (CIM) addresses both walls simultaneously by performing analog matrix-vector multiplication (MVM) directly within the memory array, eliminating data movement, leading to a significant improvement in energy efficiency and performance. Functionally, a crossbar of $N \times M$ memristors performs an entire weight-matrix application in $O(1)$ time by exploiting Ohm's Law and Kirchhoff's Current Law in parallel across all cells.
+
+This article is structured as follows. Section II reviews the theoretical foundations and history of the memristor. Section III covers resistive switching physics. Section IV analyzes crossbar architectures. Section V details the simulation models. Section VI examines computational non-idealities. Section VII presents large-scale benchmarking results. Section VIII addresses reliability and device challenges.
+
+# Theoretical Foundations {#sec-theory}
+
+## The Fourth Circuit Element
+
+In 1971, Leon Chua observed that of the six pairwise relations among the four fundamental circuit variables, charge $q$, flux $\phi$, current $i$, and voltage $v$; only five were represented by known elements (resistor, capacitor, inductor, and two source types). The missing relation hypothesized between $q$ and $\phi$, defines the *memristor* [@strukov2008missing]:
+
+The following figure shows the four fundamental circuit elements and the variables they relate.
+
+```{=latex}
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  node distance=0mm,
+  box/.style={draw, minimum width=2.8cm, minimum height=1.1cm,
+              align=center, font=\small},
+  varnode/.style={font=\small\itshape}
+]
+\path[use as bounding box] (-2.4,-2.6) rectangle (4.0,1.3);
+% Four quadrant boxes
+\node[box, fill=blue!10]  (R)  at (0,0)     {Resistor\\$dv = R\,di$};
+\node[box, fill=green!10] (C)  at (2.8,0)   {Capacitor\\$dq = C\,dv$};
+\node[box, fill=green!10] (L)  at (0,-1.1)  {Inductor\\$d\phi = L\,di$};
+\node[box, fill=orange!20](M)  at (2.8,-1.1){Memristor\\$d\phi = M\,dq$};
+
+% Variable labels on axes
+\node[varnode] at (-2.1, 0)    {$v$};
+\node[varnode] at (-2.1,-1.1)  {$\phi$};
+\node[varnode] at (0,   1.05)  {$i$};
+\node[varnode] at (2.8, 1.05)  {$q$};
+
+% Axis lines
+\draw[->] (-1.8,  0.8) -- (3.7,  0.8);
+\draw[->] (-1.8, -1.6) -- (-1.8, 0.9);
+
+\node[font=\scriptsize, gray] at (1.4, -2.2)
+  {Orange = memristor (Chua, 1971; realised HP Labs, 2008)};
+\end{tikzpicture}
+\caption{The four fundamental two-terminal circuit elements. The memristor completes the set by relating magnetic flux $\phi$ to electric charge $q$.}
+\label{fig-four-elements}
+\end{figure}
+```
+
+$$v = M(q)\, i, \qquad M(q) = \frac{d\phi}{dq}$$
+
+where $M(q)$ is the *memristance* a variable resistance depending on the history of charge flow. Chua and Kang later generalized this to *memristive systems*, a broader class admitting internal state variables,
+
+$$v = R(w, i)\, i, \qquad \frac{dw}{dt} = f(w, i)$$
+
+A fingerprint unique to the memristor is its frequency-dependent pinched hysteresis loop when tracing the $i$-$v$ characteristic, the loop area shrinks with increasing frequency a signature that no combination of resistors, capacitors, and inductors can reproduce.
+
+## Historical Context
+
+Resistive switching in thin oxide films was observed experimentally as early as 1962, when Hickmott reported anomalous negative resistance in anodic aluminum and silicon oxide films. Researchers continued to document reversible high/low resistance transitions in $\mathrm{NiO}$, $\mathrm{Nb_2O_5}$, and related materials, without a clear understanding.
+
+The critical unification arrived in 2008, when Strukov, Snider, Stewart, and Williams at HP Labs published *"The missing memristor found"* in *Nature* [@strukov2008missing]. Investigating $\mathrm{TiO_2}$ crossbar switches, showing the drift of oxygen vacancies under an applied field produced exactly the resistance prescribed by Chua's 1971 formalism. The term *memristor* was subsequently adopted as the umbrella term for any two-terminal non-volatile resistive-switching device.
+
+Commercial interest followed rapidly. Intel and Micron's 3D XPoint (2015) demonstrated resistive non-volatile memory at scale. Concurrently, the deep learning boom created demand for hardware-accelerated matrix algebra, and groups at IBM, Stanford, and Politecnico di Milano showed that memristor crossbars are natural next step hardware for accelerating computations [@lin2024memristive].
+
+# Resistive Switching Physics {#sec-physics}
+
+## Electrochemical Metallization and Valence Change
+
+Two dominant switching mechanisms underlie most RRAM devices. *Electrochemical Metallization* cells use an active metal electrode whose ions migrate through a solid electrolyte to form a metallic filament. *Valence Change Memory (VCM)* cells, such as $\mathrm{TiO_2}$ or $\mathrm{HfO_x}$, rely on oxygen vacancy drift rather than metal ions. In both cases, the conductive filament governs device resistance.
+
+**SET process.** When a positive bias is applied on the active electrode, then with *electrochemical oxidation* metal atoms are oxidised to cations ($\mathrm{Ag^+}$, $\mathrm{Cu^{2+}}$), which drift through the electrolyte toward the inert cathode as a result of the bias applied. When the ions reach the bottom electrode, capturing electrons and reduce into neutral metal atoms. This nucleates a metallic dendrite that grows upwards toward the source
+
+**RESET process.** Reversing the bias polarity drives electrochemical oxidation of the filament tip, dissolving the bridge and restoring the High Resistance State (HRS).
+
+Here is an illustration of both processes.
+
+```{=latex}
+\begin{figure}[htbp]
+\centering
+% \resizebox scales the entire graphic automatically to fit the IEEE column
+\resizebox{0.95\columnwidth}{!}{%
+\begin{tikzpicture}[
+  scale=0.9,
+  % Modernized metallic electrodes
+  electrode/.style={top color=gray!30, bottom color=gray!60, draw=black!80, thick, rounded corners=1pt, minimum width=2.8cm, minimum height=0.4cm},
+  % Subtle electrolyte background
+  electrolyte/.style={fill=yellow!10, draw=gray!50, thick},
+  % High-contrast filament
+  filament/.style={fill=orange!80, draw=orange!90!black, thick},
+  % 3D shaded ions
+  ion/.style={circle, shading=ball, ball color=orange!80, minimum size=6.5pt, inner sep=0pt},
+  % Clean, sharp arrows
+  arrow/.style={-{Stealth[length=6pt, width=5pt]}, very thick}
+]
+% Expanded bounding box to safely contain all the new spaced-out labels
+\path[use as bounding box] (-0.5,-1.5) rectangle (11.5, 4.2);
+
+% ─── LEFT: HRS (before SET) ───────────────────────────────────────────
+\begin{scope}[xshift=0cm]
+  % Electrolyte
+  \draw[electrolyte] (0, 0.2) rectangle (2.4, 2.6);
+  \node[font=\sffamily\scriptsize, gray!70!black] at (1.2, 1.4) {Solid Electrolyte};
+
+  % Electrodes
+  \node[electrode] (top) at (1.2, 2.8) {};
+  \node[electrode] (bot) at (1.2, 0) {};
+
+  % Physical Labels (Top/Bottom)
+  \node[font=\sffamily\small\bfseries, text=black!80] at (1.2, 3.4) {Active (Ag)};
+  \node[font=\sffamily\small\bfseries, text=black!80] at (1.2, -0.5) {Inert (Pt)};
+  
+  % Electrical State (Pushed further down)
+  \node[font=\sffamily\small] at (1.2, -1.0) {\textbf{HRS} (off)};
+
+  % Voltage Bias (Placed above the Active label)
+  \draw[arrow, blue!80!black] (1.2, 4.2) -- (1.2, 3.65) node[midway, right, font=\sffamily\scriptsize\bfseries] {$+V$};
+
+  % Floating 3D Ions
+  \node[ion] at (0.6, 1.0) {};
+  \node[ion] at (1.1, 1.9) {};
+  \node[ion] at (1.8, 1.2) {};
+  \node[ion] at (0.8, 2.3) {};
+  \node[ion] at (1.9, 1.7) {};
+\end{scope}
+
+% ─── TRANSITION: SET ──────────────────────────────────────────────────
+\draw[arrow, green!60!black, line width=1.5pt] (3.0, 1.4) -- (4.0, 1.4) 
+  node[midway, above, font=\sffamily\scriptsize\bfseries] {SET};
+
+% ─── MIDDLE: LRS (filament formed) ────────────────────────────────────
+\begin{scope}[xshift=4.6cm]
+  \draw[electrolyte] (0, 0.2) rectangle (2.4, 2.6);
+  
+  % Solid Filament
+  \draw[filament] (0.9, 0.2) rectangle (1.5, 2.6);
+  \node[font=\sffamily\scriptsize\bfseries, white, rotate=90] at (1.2, 1.4) {Ag Filament};
+
+  % Electrodes
+  \node[electrode] (top) at (1.2, 2.8) {};
+  \node[electrode] (bot) at (1.2, 0) {};
+
+  % Electrical State
+  \node[font=\sffamily\small] at (1.2, -1.0) {\textbf{LRS} (on)};
+\end{scope}
+
+% ─── TRANSITION: RESET ────────────────────────────────────────────────
+\draw[arrow, red!70!black, line width=1.5pt] (7.6, 1.4) -- (8.6, 1.4) 
+  node[midway, above, font=\sffamily\scriptsize\bfseries] {RESET};
+
+% ─── RIGHT: HRS (reset / ruptured) ────────────────────────────────────
+\begin{scope}[xshift=9.2cm]
+  \draw[electrolyte] (0, 0.2) rectangle (2.4, 2.6);
+  
+  % Broken Filament
+  \draw[filament] (0.9, 0.2) rectangle (1.5, 1.0);
+  \draw[filament] (0.9, 1.6) rectangle (1.5, 2.6);
+
+  % Rupture region indicator
+  \draw[red!80, very thick, dashed] (0.6, 1.0) -- (1.8, 1.6);
+
+  % Dissolving 3D ions in the gap
+  \node[ion] at (1.0, 1.3) {};
+  \node[ion] at (1.4, 1.4) {};
+  \node[ion] at (1.2, 1.15) {};
+
+  % Electrodes
+  \node[electrode] (top) at (1.2, 2.8) {};
+  \node[electrode] (bot) at (1.2, 0) {};
+
+  % Electrical State
+  \node[font=\sffamily\small] at (1.2, -1.0) {\textbf{HRS} (reset)};
+
+  % Negative Bias
+  \draw[arrow, red!80!black] (1.2, 4.2) -- (1.2, 3.65) node[midway, right, font=\sffamily\scriptsize\bfseries] {$-V$};
+\end{scope}
+
+\end{tikzpicture}%
+}
+\caption{Filament formation (SET) and dissolution (RESET) in a bipolar ECM memristor. The applied bias mobilizes Ag$^+$ cations (orange spheres) to bridge the solid electrolyte, transitioning the device between High and Low Resistance States.}
+\label{fig-filament}
+\end{figure}
+```
+
+## Bipolar vs. Unipolar Switching
+
+**Bipolar switching** requires opposite polarities for SET and RESET. This is the standard mode for ECM and VCM devices and maps naturally onto neuromorphic potentiation/depression. 
+
+**Unipolar switching** depends only on voltage magnitude and pulse duration. Unipolar operation is less common in neuromorphic designs due to higher power consumption and thermal management complexity [@rziga2019efficient].
+
+# Crossbar Array Architectures {#sec-arch}
+
+## The Crossbar as an MVM Engine
+
+A crossbar array encodes a weight matrix $\mathbf{G} \in \mathbb{R}^{N \times M}$ in the conductances of memristors at each row/column intersection. Applying input voltages $\mathbf{V}_{in} \in \mathbb{R}^N$ along the word lines (WLs), Ohm's Law computes the element-wise product at each cell, and Kirchhoff's Current Law accumulates these products along each bit line (BL), yielding the output currents $\mathbf{I}_{out} \in \mathbb{R}^M$,
+
+$$I_{out,j} = \sum_{i=1}^{N} V_{in,i} \cdot G_{ij} \quad \Longrightarrow \quad \mathbf{I}_{out} = \mathbf{G}^T \mathbf{V}_{in}$$
+
+The entire MVM executes in a single step—$O(1)$ time complexity regardless of $N$, versus $O(N^2)$ for digital sequential multiplication. The following illustration demonstrates this principle.
+
+```{=latex}
+\begin{figure}[htbp]
+\centering
+% Define colors (you can move these to your preamble if preferred)
+\definecolor{WLColor}{HTML}{185FA5}   % Deep Blue for Word Lines
+\definecolor{BLColor}{HTML}{E8593C}   % Deep Red/Orange for Bit Lines
+\definecolor{MemDraw}{HTML}{E8883C}   % Dark Orange for Memristor borders
+\definecolor{MemFill}{HTML}{FDE2C6}   % Light Orange for Memristor fill
+\definecolor{LabelGray}{HTML}{666666} % Gray for annotations
+
+\begin{tikzpicture}[
+  x=1.4cm, y=1.4cm, % Compact spacing for single-column width
+  wl/.style={draw=WLColor, line width=1.2pt},
+  bl/.style={draw=BLColor, line width=1.2pt},
+  volt/.style={font=\sffamily\small\bfseries, color=WLColor, anchor=east},
+  curr/.style={font=\sffamily\small\bfseries, color=BLColor, anchor=north},
+  mem/.style={
+    draw=MemDraw, fill=MemFill, line width=0.8pt, 
+    rounded corners=1.5pt, minimum width=24pt, minimum height=16pt, 
+    align=center, inner sep=0pt, font=\sffamily\scriptsize\color{black!80}
+  }
+]
+
+\def\cols{3}
+\def\rows{3}
+
+% ── Word lines (horizontal) ───────────────────────────────────────────
+\foreach \r in {1,...,\rows}{
+  \draw[wl] (0.4, \r) -- (\cols+0.6, \r);
+  \node[volt] at (0.3, \r) {$V_{\r}$};
+}
+
+% ── Bit lines (vertical) ──────────────────────────────────────────────
+\foreach \c in {1,...,\cols}{
+  \draw[bl] (\c, 0.4) -- (\c, \rows+0.6);
+  \node[curr] at (\c, 0.25) {$I_{\c}$};
+}
+
+% ── Memristors (Crosspoints) ──────────────────────────────────────────
+% Drawn last so they sit cleanly on top of the wire intersections
+\foreach \r in {1,...,\rows}{
+  \foreach \c in {1,...,\cols}{
+    \node[mem] at (\c,\r) {$G_{\r\c}$};
+  }
+}
+
+% ── Annotations ───────────────────────────────────────────────────────
+% Ohm's law brace (Left)
+\draw[decorate, decoration={brace, amplitude=4pt, mirror}, draw=WLColor, line width=0.8pt]
+  (-0.2, 0.8) -- (-0.2, 3.2) node[midway, left=6pt, align=right, font=\sffamily\scriptsize, color=WLColor] {Ohm's\\Law};
+
+% KCL brace (Right)
+\draw[decorate, decoration={brace, amplitude=4pt}, draw=BLColor, line width=0.8pt]
+  (\cols+0.8, 0.8) -- (\cols+0.8, 3.2) node[midway, right=6pt, align=left, font=\sffamily\scriptsize, color=BLColor] {KCL:\\$I_j = \sum_i V_i G_{ij}$};
+
+% Top title label
+\node[font=\sffamily\scriptsize, color=LabelGray] at (2, 3.8) {Word Lines (rows = inputs)};
+
+\end{tikzpicture}
+\caption{Analog MVM in a $3\times3$ crossbar. Input voltages on word lines (blue) drive currents through memristors ($G_{ij}$). Bit-line currents (red) accumulate the dot product by KCL, computing $\mathbf{I}_{out}=\mathbf{G}^T\mathbf{V}_{in}$ in $\mathcal{O}(1)$.}
+\label{fig-mvm}
+\end{figure}
+```
+
+## Passive Arrays (0T1R)
+
+A passive, or 0T1R, crossbar places one memristor at each crosspoint with no selector device. This achieves the highest possible integration density ideal for 3D stacking (VRRAM) yet a critical *sneak-path* problem arises.
+
+**Sneak-path leakage.** When a high-resistance cell (logic '0') is addressed, current bypasses it through neighboring low-resistance cells. In an $N \times N$ array, up to $(N-1)^2$ sneak paths exist per read operation, corrupting the sensed current and degrading the on/off ratio as $N$ grows [@chen2024assessment]. The sneakpath figure illustrates the mechanism in a $3 \times 3$ array.
+
+```{=latex}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  scale=0.88,
+  wl/.style={draw=gray!60, thick},
+  bl/.style={draw=gray!60, thick},
+  memlo/.style={fill=green!30, draw=green!70, rectangle,
+                minimum width=18pt, minimum height=10pt, inner sep=0,
+                font=\tiny\color{black}},
+  memhi/.style={fill=red!20, draw=red!60, rectangle,
+                minimum width=18pt, minimum height=10pt, inner sep=0,
+                font=\tiny\color{black}},
+  sneak/.style={draw=red!70, very thick, dashed, -{Stealth[length=5pt]}, rounded corners=4pt},
+  direct/.style={draw=green!60!black, ultra thick, -{Stealth[length=5pt]}}
+]
+\path[use as bounding box] (-1.0,-0.5) rectangle (5.0,3.5);
+
+\def\pitch{1.5}
+
+% Grid lines
+\foreach \r in {0,1,2} {
+  \draw[wl] (-0.4, \r*\pitch) -- (3.4, \r*\pitch);
+}
+\foreach \c in {0,1,2} {
+  \draw[bl] (\c*\pitch, -0.5) -- (\c*\pitch, 3.1);
+}
+
+% Selected cell label
+\node[font=\scriptsize, red, above left=2pt] at (0, \pitch) {Target};
+
+% Direct (desired) path
+\draw[direct] (-0.4, \pitch) -- (-0.3, \pitch);
+\node[font=\tiny, green!50!black, left] at (-0.4,\pitch) {$V_{sel}$};
+
+% ── SNEAK PATHS (Drawn FIRST to sit in the background) ──────────────
+\draw[sneak] (0.4, \pitch) -- (\pitch, \pitch) -- (\pitch, 2*\pitch) -- (0, 2*\pitch) -- (0, \pitch+0.3);
+\draw[sneak] (0.4, \pitch) -- (\pitch, \pitch) -- (\pitch, 0) -- (0, 0) -- (0, \pitch-0.3);
+
+% ── MEMRISTORS ──────────────────────────────────────────────────────
+% The closing brace } is deliberately on this line to kill the whitespace bug
+\foreach \r/\c/\style in {
+  0/0/memlo, 0/1/memlo, 0/2/memlo,
+  1/0/memhi, 1/1/memlo, 1/2/memlo,
+  2/0/memlo, 2/1/memlo, 2/2/memlo}
+{
+  \node[\style] at (\c*\pitch, \r*\pitch)
+    {\ifnum\r=1\ifnum\c=0 HRS\else LRS\fi\else LRS\fi};
+}
+
+% Legend
+\node[memlo, right] at (3.6, 2*\pitch) {};
+\node[font=\tiny, right=22pt] at (3.6, 2*\pitch) {LRS ($R_{on}$)};
+\node[memhi, right] at (3.6, \pitch) {};
+\node[font=\tiny, right=22pt] at (3.6, \pitch) {HRS (target)};
+\draw[sneak] (3.6, 0) -- (4.2, 0);
+\node[font=\tiny, right=4pt] at (4.2, 0) {Sneak path};
+
+\end{tikzpicture}
+\caption{Sneak-path leakage in a passive 0T1R array. Reading the target HRS cell (red) is corrupted by current rerouted through surrounding LRS cells (dashed red arrows). The problem worsens with array size.}
+\label{fig-sneak}
+\end{figure}
+```
+
+## Active Arrays (1T1R)
+
+The industry-standard mitigation is the 1T1R topology, in which an NMOS selector transistor is placed in series with every memristor. When the transistor is OFF, the cell presents near-infinite impedance, suppressing sneak-path currents regardless of the memristor state.
+
+```{=latex}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  scale=0.55, transform shape,
+  wl/.style={draw=blue!80, thick},
+  bl/.style={draw=red!70, thick},
+  sl/.style={draw=gray!80, thick}
+]
+
+% ─── LEFT: SINGLE 1T1R CELL ──────────────────────────────────────────
+\begin{scope}[shift={(0, 0)}]
+  % NMOS Transistor
+  \node[nmos] (N1) at (0,0) {};
+  \node[above left, font=\sffamily\tiny] at (N1.G) {G};
+  \node[below right, font=\sffamily\tiny] at (N1.D) {D};
+  \node[right, font=\sffamily\tiny] at (N1.S) {S};
+
+  % Word Line
+  \draw[wl] (-1.5, 0) node[left, font=\sffamily\scriptsize, blue!80] {WL (Gate)} -- (N1.G);
+
+  % Source Line
+  \draw[sl] (N1.S) -- (N1.S |- 0, -1.0) coordinate (S_junction);
+  \draw[sl] (-1.5, -1.0) node[left, font=\sffamily\scriptsize, gray!80] {SL} -- (2.0, -1.0);
+  \fill[gray!80] (S_junction) circle (1.5pt);
+
+  % Memristor
+  \draw (N1.D) to[memristor, l_=MEM] (N1.D |- 0, 2.2) coordinate (Mtop);
+
+  % Bit Line
+  \draw[bl] (-1.5, 2.2) -- (2.0, 2.2) node[right, font=\sffamily\scriptsize, red!70] {BL};
+  \fill[red!70] (Mtop) circle (1.5pt); % Junction connecting memristor to BL
+
+  % Current Arrow
+  \draw[-Stealth, green!60!black, thick] (1.5, 1.8) -- (1.5, 0.4)
+    node[midway, right, font=\sffamily\scriptsize] {$I_{cell}$};
+
+  \node[font=\sffamily\scriptsize, gray] at (0, -1.8) {Single 1T1R cell};
+\end{scope}
+
+% ─── RIGHT: 2x2 1T1R ARRAY ───────────────────────────────────────────
+\begin{scope}[shift={(5.5, -0.5)}]
+  % Moved title significantly higher so it doesn't overlap the circuit
+  \node[font=\sffamily\scriptsize, gray] at (1.5, 6.8) {$2\times2$ 1T1R array};
+
+  \def\dx{2.8} % horizontal spacing
+  \def\dy{3.2} % INCREASED vertical spacing (was 2.8) to separate SL from BL routing
+
+  % 1. Draw continuous long lines first
+  \foreach \r in {0,1} {
+    \draw[wl] (-0.5, \r*\dy) node[left, font=\sffamily\tiny, blue!80] {WL$_\r$} -- (4.2, \r*\dy);
+    \draw[sl] (-0.5, \r*\dy - 0.7) node[left, font=\sffamily\tiny, gray!80] {SL$_\r$} -- (4.2, \r*\dy - 0.7);
+  }
+  
+  % Draw vertical Bit Lines (drawn from bottom to way past top)
+  \foreach \c in {0,1} {
+    \draw[bl] (\c*\dx, -1.5) -- (\c*\dx, 6.0) node[above, font=\sffamily\tiny, red!70] {BL$_\c$};
+  }
+
+  % 2. Draw components and tie them to the lines dynamically
+  \foreach \r in {0,1} {
+    \foreach \c in {0,1} {
+      % Place NMOS
+      \node[nmos] (N) at (\c*\dx + 0.8, \r*\dy) {};
+
+      % Connect Gate to Word Line
+      \fill[blue!80] (N.G) circle (1.2pt);
+
+      % Connect Source down to Source Line
+      \draw[sl] (N.S) -- (N.S |- 0, \r*\dy - 0.7) coordinate (SJ);
+      \fill[gray!80] (SJ) circle (1.2pt);
+
+      % Draw memristor exactly 1.6 units above Drain
+      \draw (N.D) to[memristor] ++(0, 1.6) coordinate (MJ);
+      
+      % Snap horizontally from memristor top (MJ) to vertical BL (\c*\dx)
+      \draw[bl] (MJ) -- (MJ -| \c*\dx, 0) coordinate (BJ);
+      \fill[red!70] (BJ) circle (1.2pt); % Safe junction dot
+    }
+  }
+\end{scope}
+
+\end{tikzpicture}
+\caption{Left: single 1T1R cell. The NMOS gate (connected to WL) isolates the memristor when unselected. Right: a $2\times2$ 1T1R array showing vertical bit lines cleanly routed apart from horizontal word/source lines.}
+\label{fig-1t1r}
+\end{figure}
+```
+
+The transistor introduces a series on-resistance $R_{ds,on}$ that reduces the effective current. In our simulations, the passive 0T1R array yielded $500\,\mu\mathrm{A}$ peak column current ($R_{on} = 1\,\mathrm{k}\Omega$), whereas the 1T1R cell limited this to $44\,\mu\mathrm{A}$ ($R_{ds,on} \approx 10\,\mathrm{k}\Omega$)—a $10\times$ reduction. While this degrades signal magnitude, it advantageously caps peak cell current, protecting the filament from over-SET. Higher-gain TIA stages in the readout path compensate for the reduced signal.
+
+```{=latex}
+\begin{table}[h]
+\centering
+\caption{0T1R vs. 1T1R architecture comparison}
+\label{tbl-arch-compare}
+\begin{tabular}{lll}
+\toprule
+\textbf{Property} & \textbf{0T1R (Passive)} & \textbf{1T1R (Active)} \\
+\midrule
+Cell area          & $4F^2$         & $8$--$16F^2$ \\
+Sneak paths        & Severe         & Eliminated \\
+Peak cell current  & $500\,\mu$A    & $44\,\mu$A \\
+3D stackability    & Yes (VRRAM)    & Limited \\
+Write control      & Poor           & Precise ($V_{GS}$) \\
+Industry adoption  & Research       & TSMC, Intel \\
+\bottomrule
+\end{tabular}
+\end{table}
+```
+
+# Circuit Simulation & Device Modeling {#sec-sim}
+
+## Memristor Models
+
+Standard SPICE libraries do not include memristors; a custom subcircuit (`.subckt`) is required. Two widely used compact models are considered here.
+
+**Biolek Model** [@biolek2009spice]: extends the HP linear ion-drift model by introducing a nonlinear window function $f(w)$ that enforces physical boundary conditions at $x=0$ (fully off) and $x=1$ (fully on), preventing unphysical filament growth:
+
+$$f(w) = 1 - \left(\frac{w - w_{on}}{w_{off} - w_{on}}\right)^{2p}$$
+
+**VTEAM Model** [@kvatinsky2015vteam]: uses threshold-based switching with nonlinearity exponents, capturing the voltage threshold below which no ion migration occurs:
+
+$$\frac{dw}{dt} = \begin{cases}
+k_{off} \cdot \left(\dfrac{v}{v_{off}} - 1\right)^{\alpha_{off}} \cdot f(w) & v < v_{off} \\
+0 & v_{off} \le v \le v_{on} \\
+k_{on} \cdot \left(\dfrac{v}{v_{on}} - 1\right)^{\alpha_{on}} \cdot f(w) & v > v_{on}
+\end{cases}$$
+
+VTEAM offers superior physical fidelity for single-device characterisation due to its threshold formulation. The Biolek model, however, provides better numerical stability in large crossbar simulations owing to its smoother state equation, and was therefore selected for SPICE and soon after Xyce simulations. @fig-model-comparison shows the I-V hysteresis of both models.
+
+![I-V hysteresis comparison between Biolek (blue) and VTEAM (green) models under identical triangular voltage stimulus.](./figures/model_comparison.png){#fig-model-comparison}
+
+## Passive 0T1R Simulation (LTspice)
+
+A $3 \times 3$ passive crossbar was constructed in LTspice using the Biolek subcircuit to validate the pattern-matching operation. Voltage sources $V_1, V_2, V_3$ encode the input vector as analog levels ($0.5\,\mathrm{V}$ for logic '1', $0\,\mathrm{V}$ for logic '0'). For the weight matrix, memristors at each crosspoint are programmed to LRS ($1\,\mathrm{k}\Omega$) or HRS ($100\,\mathrm{k}\Omega$).
+Finally, to get the output, column bit-line currents are sensed by a Transimpedance Amplifier (TIA) that maintains virtual ground, avoiding the voltage burden of a shunt resistor.
+
+The array was configured as a Single-Layer Perceptron (SLP) with Column 1 matching the input pattern $[0.5\,\mathrm{V},\; 0,\; 0.5\,\mathrm{V}]$ and Columns 2–3 programmed with mismatching weights. The input voltage of $[0.5\,\mathrm{V},\; 0,\; 0.5\,\mathrm{V}]$ was applied to the rows.
+
+The transient simulation confirms a $500\,\mu\mathrm{A}$ match current on Column 1 versus $5\,\mu\mathrm{A}$ leakage on mismatched columns—an on/off ratio of 100:1. Applying a threshold $I_{thresh} = 250\,\mu\mathrm{A}$ cleanly separates match from non-match, validating the array as a one-shot pattern recogniser.
+
+![Transient simulation: Column 1 (green) yields $500\,\mu\mathrm{A}$ match current; mismatched Columns 2–3 (red, blue) show $5\,\mu\mathrm{A}$ leakage. On/off ratio = 100:1.](./figures/Transientpcbasim.png){#fig-transient}
+
+## Active 1T1R Simulation (LTspice)
+
+A $3\times 3$ 1T1R array was simulated to characterise the sneak-path suppression at the cost of reduced drive current. Each NMOS selector was modelled with $R_{ds,on} \approx 10\,\mathrm{k}\Omega$, consistent with a $0.18\,\mu\mathrm{m}$ process node. Gate voltage modulation enables a hard current ceiling during SET, protecting device endurance.
+
+# Computational Non-Idealities {#sec-nonideal}
+
+## IR Drop
+
+In arrays larger than approximately $32\times 32$, finite wire resistance $R_{wire}$ along word and bit lines causes progressive voltage attenuation. The effective voltage at crosspoint $(i,j)$ becomes:
+
+$$V_{eff}(i,j) = V_{source} - I_{cumulative} \cdot R_{wire} \cdot j$$
+
+A cell nominally driven at $0.5\,\mathrm{V}$ may receive only $0.42\,\mathrm{V}$ at the far corner of a $128\times128$ array, introducing a systematic MVM error $I \neq G \cdot V_{target}$. @fig-ir-drop-map shows the voltage heatmap for a $32\times32$ array at $R_{wire}=10\,\Omega$, and @tbl-ir-drop quantifies the accuracy degradation.
+
+![IR drop heatmap for a $32\times32$ crossbar with $R_{wire}=10\,\Omega$. Voltage attenuation increases from source (top-left) to far corner (bottom-right).](./figures/ir_drop_map.png){#fig-ir-drop-map}
+
+```{=latex}
+\begin{table}[h]
+\centering
+\caption{IR drop impact on MVM accuracy ($32\times32$ array)}
+\label{tbl-ir-drop}
+\begin{tabular}{ll}
+\toprule
+\textbf{Wire Resistance} & \textbf{Relative MVM Error} \\
+\midrule
+$R_{wire} = 0\,\Omega$  & 0\% (reference) \\
+$R_{wire} = 1\,\Omega$  & $\sim$2\% \\
+$R_{wire} = 10\,\Omega$ & $\sim$8\% \\
+$R_{wire} = 50\,\Omega$ & $\sim$20\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+```
+
+Error grows super-linearly with array size; a $64\times64$ array at $R_{wire}=10\,\Omega$ already exceeds the error budget for 8-bit inference.
+
+## Device Nonlinearity and Read Noise
+
+Real memristors deviate from the linear $I\propto V$ relation of an ideal resistor, introducing a nonlinear multiplicative error in the computed dot product. Additionally, stochastic fluctuations in the conductive filament introduce Gaussian noise on the sensed current, which also means that two different devices may respond differently to the same input. @tbl-error summarises these contributions.
+
+```{=latex}
+\begin{table}[h]
+\centering
+\caption{MVM error from device non-idealities}
+\label{tbl-error}
+\begin{tabular}{ll}
+\toprule
+\textbf{Configuration} & \textbf{Relative Error} \\
+\midrule
+5\% device variability            & $\sim$5\% \\
+5\% variability + 2\% read noise  & $\sim$7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+```
+
+## ADC/DAC Peripheral Overhead
+
+The crossbar operates in the analog domain. Inputs must be converted from digital to analog (DAC), and output currents converted back (ADC). For modern inference accelerators, these peripheral converters account for 50–80\% of total chip power and area, and constitute the principal obstacle preventing memristive CIM from wholesale replacement of Standard inference engines. Minimising ADC resolution is therefore as important as optimising the crossbar itself.
+
+## Sensing Strategies
+
+Two readout approaches are standard: **current-mode sensing** via a TIA maintains virtual ground at the bit line, preserving linearity but consuming static power proportional to the number of columns. **Voltage-mode sensing** pre-charges the bit line and uses a comparator to detect the resulting voltage, saving static power at the cost of dynamic energy. Compact Class-AB or for instance, inverter-based topologies offer different trade-offs.
+
+## Neuromorphic Compute Paradigms
+
+Beyond standard DNN acceleration, two additional compute paradigms exploit the memristor's native dynamics.
+
+**Spiking Neural Networks (SNNs).** SNNs communicate via binary spike events, closely matching biological neural coding. Memristive synapses naturally implement Spike-Timing-Dependent Plasticity (STDP): if the pre-synaptic spike precedes the post-synaptic spike, the device is driven toward LRS (potentiation); the reverse sequence drives it toward HRS (depression). This local, unsupervised learning rule requires no backpropagation engine [@mustafazade2024clustering].
+
+**Edge AI and Chiplet integration.** Heterogeneous chiplet architectures placing analog RRAM tiles alongside high-performance digital logic promise to deliver brain-like energy efficiency at the edge. Ultra-low-power inference, on-chip STDP-based adaptation, and direct analog sensor fusion are key targets for the late 2020s.
+
+# Large-Scale Simulation Framework {#sec-julia}
+
+## Motivation and Architecture
+
+LTspice becomes computationally intractable for arrays exceeding $64\times64$; simulating a $128\times128$ crossbar can take hours. To address this, a Julia-based simulation framework was developed, using **DifferentialEquations.jl** for stiff ODE integration, **SparseArrays.jl** for Modified Nodal Analysis (MNA) of the full resistive network, and **ForwardDiff.jl** for automatic differentiation through the device model. And to get a more physcially accurate ground truth, Xyce was integrated via Jyce, a Julia binding developed as part of this work, allowing to run Xyce simulations within the Julia environment. Xyce is a SPICE-accurate parallel circuit simulator with Verilog-A support, ideal for validating the Julia models at single-device and crossbar levels. The framework supports both ideal MVM (conductance-only) and full IR-drop analysis, enabling exploration of non-idealities at scale.
+
+## Biolek vs. VTEAM at Scale
+
+Both models were implemented in Julia to compare single-device hysteresis. @fig-model-comparison confirms that the Biolek model reproduces the pinched hysteresis loop characteristic while exhibiting smoother gradients, which translates to faster convergence in large-scale ODE integration.
+
+## Scalability Benchmarks
+
+@tbl-scalability reports wall-clock times for ideal MVM (conductance-only, no parasitics) and full IR-drop MNA across array sizes on a standard workstation.
+
+```{=latex}
+\begin{table}[h]
+\centering
+\caption{Julia simulation wall-clock benchmarks}
+\label{tbl-scalability}
+\begin{tabular}{lll}
+\toprule
+\textbf{Array Size} & \textbf{Ideal MVM} & \textbf{IR Drop (MNA)} \\
+\midrule
+$32 \times 32$   & 0.1 ms  & 1 ms    \\
+$64 \times 64$   & 0.4 ms  & 4 ms    \\
+$128 \times 128$ & 2 ms    & 20 ms   \\
+$256 \times 256$ & 10 ms   & 100 ms  \\
+$512 \times 512$ & 50 ms   & $\sim$1 s \\
+\bottomrule
+\end{tabular}
+\end{table}
+```
+
+A $512\times512$ full IR-drop analysis completes in approximately one second—simulations that require hours in traditional SPICE. Julia's sparse MNA formulation scales as $O(N^2)$ in memory.
+
+@fig-scalability displays the wall-clock timings with larger markers and an emphasized legend for publication clarity.
+
+![Wall-clock timings for ideal MVM and IR Drop MNA.](./figures/scalability_plot.png){#fig-scalability}
+
+## Differentiable Simulation for Hardware-Aware Training
+
+A key advantage of the Julia framework is end-to-end differentiability. ForwardDiff.jl propagates dual numbers through the ODE integrator, yielding exact gradients of any output quantity with respect to device parameters $\theta$ (switching rate $k_{on}$, threshold $V_{th}$, window exponent $p$):
+
+$$\frac{\partial w_{final}}{\partial \theta} \quad \text{(computed exactly, without finite differences)}$$
+
+@fig-diff-sim shows the sensitivity of final memristor state $w_{final}$ to $k_{on}$ across three decades, demonstrating that the gradient is smooth and well-conditioned across the full operating range. This enables backpropagation *through the physical device model*, allowing hardware-aware training that jointly optimises neural network weights and device operating points.
+
+![Parameter sensitivity: final memristor state $w_{final}$ as a function of switching rate $k_{on}$ (left), and the exact gradient $\partial w_{final}/\partial \log k_{on}$ computed via ForwardDiff.jl (right). The right panel highlights the point of maximum sensitivity (annotated).](./figures/differentiable_sim.png){#fig-diff-sim}
+
+## Xyce/Jyce Validation
+
+To provide SPICE-accurate ground truth, Xyce Sandia National Laboratories' parallel circuit simulator with Verilog-A support was integrated via Jyce, a Julia binding developed as part of this work. The hybrid workflow uses Julia for fast array-level exploration and Xyce for final circuit-accurate validation.
+
+The four plots below are not all the same type of result. 
+
+The first pair validates the characteristics of a memristor device, starting with the transient plot which shows the applied sinusoidal stimulus versus time, while the I-V plot shows the expected pinched hysteresis loop. 
+
+The second pair illustrating the crossbar readout, with the transient plot showing the input node and output node voltages during a short read pulse, and the final plot is a small-signal input-output transfer trace for the crossbar under that read condition. It is intentionally close to linear because it is not a switching hysteresis experiment.
+
+Key extracted metrics for the Xyce runs are summarised in the *Xyce metrics table*.
+
+![Single-device transient response from Xyce/Jyce, showing applied sinusoidal stimulus versus time.](./figures/xyce_single_transient.png){#fig-xyce-single-transient}
+
+![Single-device I-V response from Xyce/Jyce, showing pinched hysteresis loop of the memristor.](./figures/xyce_single_iv.png){#fig-xyce-single-iv}
+
+![Crossbar transient response from Xyce/Jyce, showing input-node and output-node voltages during a short read pulse.](./figures/xyce_crossbar_transient.png){#fig-xyce-crossbar-transient}
+
+![Crossbar small-signal input-output response from Xyce/Jyce, which is approximately linear under the read condition.](./figures/xyce_crossbar_iv.png){#fig-xyce-crossbar-iv}
+
+![Bit-line currents per column from tuned Xyce crossbar validation (zoomed pulse window). The programmed pattern targets a read margin of approximately $10\times$.](./figures/crossbar_bitline_currents.png){#fig-xyce-bitline-currents}
+
+```{=latex}
+\begin{table}[h]
+\centering
+\caption{Xyce/Jyce extracted metrics from PRN outputs}
+\label{tbl-xyce-metrics}
+
+\input{figures/xyce_metrics.tex}
+\end{table}
+```
+
+The read margin of 0.407 and sneak-path current ratio of 0.420 extracted from the crossbar Xyce simulation are consistent with analytical predictions for a passive $3\times3$ array, validating the Julia MNA solver to within 3\%.
+
+# Reliability and Device Challenges {#sec-reliability}
+
+## Cycle Endurance
+
+The resistive filament is a physical structure that forms and dissolves on every write cycle. Mechanical stress, local Joule heating, and electromigration degrade the electrode-electrolyte interface over time. Endurance ranges from $10^6$ cycles in early ECM devices to $10^{10}$ in optimised VCM stacks, but remains far below the $10^{15}$ cycle target to replace DRAM in training workloads. Post-endurance failure modes include hard stuck-at-LRS and stuck-at-HRS.
+
+## Device-to-Device Variability
+
+No two memristors in an array are identical. Manufacturing variations in film stoichiometry, electrode roughness, and dielectric thickness cause SET/RESET voltages to spread by $\pm 20$--30\% across a wafer. A programming pulse calibrated for the median device may fail to write the outliers.
+
+## Data Retention
+
+Non-volatility is a key memristor advantage, but retention degrades at elevated temperature. Typical commercial targets are 10 years at $85^\circ\mathrm{C}$, but filament relaxation (spontaneous partial RESET) can cause resistance drift on timescales of days to weeks at operating temperature, particularly near the analog mid-states used in multi-level-cell operations. Retention and endurance are coupled: programming at lower current (longer filament lifetime) tends to reduce endurance.
+
+## Energy and the Data-Movement Argument
+
+Despite the non-idealities above, the energy argument for memristive CIM remains compelling. As quantified in [@smittalreramsurvey], data movement in von Neumann systems consumes approximately $100\times$ more energy per operation than the arithmetic itself. Even accounting for ADC/DAC overhead and Write-Verify latency, in-memory analog MVM engines demonstrate $10$--$100\times$ energy-per-inference improvements over SRAM-based digital accelerators.
+
+# Conclusion {#sec-conclusion}
+
+This article has reviewed memristive computing from device physics through circuit architecture to large-scale simulation. The memristor's ability to perform analog matrix-vector multiplication in $O(1)$ time exploiting Ohm's Law and KCL in silicon directly addresses the memory wall arising in von Neumann systems.
+
+The central architectural choice between passive 0T1R (density, sneak paths) and active 1T1R (selectivity, $10\times$ current penalty) governs the entire system design space.
+
+The Julia/Xyce simulation framework presented here bridges SPICE-accurate single-device characterisation and array-level scaling, enabling $512\times512$ MNA in under one second. Looking ahead, heterogeneous chiplet architectures placing analog RRAM cores alongside digital logic will determine whether memristive computing transitions from laboratory demonstrations to production AI accelerators in the late 2020s.

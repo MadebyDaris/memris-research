@@ -1,0 +1,16 @@
+# Old drafts, backups and experiments: kept locally, not versioned
+/archive/
+
+# Quarto build output and cache (the PDF is kept: the README links to it)
+/paper/.quarto/
+/paper/memristor-sota_files/
+/paper/memristor-sota.html
+/paper/memristor-sota.tex
+
+# Julia
+*.jl.cov
+*.jl.mem
+
+# Editor / OS
+.vscode/
+.DS_Store
