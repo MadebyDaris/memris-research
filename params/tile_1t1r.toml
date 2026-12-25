@@ -1,0 +1,34 @@
+# 1T1R RRAM tile parameters for Stage 1.
+#
+# PLACEHOLDER VALUES. They are typical orders of magnitude for HfOx/TaOx 1T1R arrays,
+# NOT taken from one paper. Replace each one with a value from the chosen device paper,
+# write the citation in `source`, and do not mix papers silently (ARCHITECTURE_PLAN.md,
+# Stage 1 traps). No result computed from these numbers should be quoted as a device result.
+
+source = "PLACEHOLDER: no device chosen yet"
+
+[rram]
+G_min = 1e-6          # S, lowest programmable conductance
+G_max = 100e-6        # S, highest; on/off ratio = G_max / G_min
+levels = 16           # programmable conductance levels per cell (0 = analog)
+V0 = 0.25             # V, I-V nonlinearity I = G V0 sinh(V/V0); use 1e30 for linear
+sigma_prog = 0.05     # relative programming error (1 sigma), per cell
+sigma_read = 0.01     # relative read noise (1 sigma), per cell per read
+
+[access]              # access transistor of the 1T1R cell, in read mode (on)
+R_access = 2000.0     # Ohm, on-resistance used by CrossbarSolver
+KP = 200e-6           # A/V^2, level-1 NMOS for the Xyce check (R_on = 1/(KP W/L (VGS-VTO)))
+W = 1e-6              # m
+L = 0.32e-6           # m
+VTO = 0.4             # V
+VG = 1.2              # V, gate (word line) voltage during a read
+
+[wires]
+r_row = 1.0           # Ohm per cell pitch, row (input) line
+r_col = 1.0           # Ohm per cell pitch, column (output) line
+
+[read]
+V_read = 0.2          # V, largest input voltage
+t_read = 10e-9        # s, duration of one read pulse
+sigma_out = 0.0       # A rms, column amplifier / ADC input noise
+bandwidth = 0.0       # Hz, sense bandwidth for thermal noise (0 = off)

@@ -71,10 +71,15 @@ end
 """
     simulate_memristor(params::ThresholdParams, tspan, voltage_func; kwargs...)
 Simulate single memristor device using threshold model.
+
+Keyword arguments: `solver` (default `Rodas5()`), `abstol`, `reltol`, `saveat`
+(default 1000 points), `dtmax` (default `tspan` length / 1000, so the solver
+cannot step over the drive while dw/dt = 0; see [`simulate_vteam`](@ref)).
+Any other keyword goes to `solve`.
 """
 function simulate_memristor(params::ThresholdParams, tspan::Tuple, voltage_func;
                            solver=Rodas5(), abstol=1e-8, reltol=1e-6,
-                           saveat=nothing)
+                           saveat=nothing, dtmax=(tspan[2] - tspan[1]) / 1000, kwargs...)
     w0 = [params.w_init]
 
     ode_func!(dw, w, p, t) = memristor_ode!(dw, w, p, t; voltage_func=voltage_func)
@@ -85,7 +90,7 @@ function simulate_memristor(params::ThresholdParams, tspan::Tuple, voltage_func;
         saveat = range(tspan[1], tspan[2], length=1000)
     end
 
-    sol = solve(prob, solver; abstol=abstol, reltol=reltol, saveat=saveat)
+    sol = solve(prob, solver; abstol=abstol, reltol=reltol, saveat=saveat, dtmax=dtmax, kwargs...)
 
     t = sol.t
     w = [s[1] for s in sol.u]

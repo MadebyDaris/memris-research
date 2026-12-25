@@ -26,8 +26,8 @@ Fields:
 - `w_on`, `w_off`: state bounds (m); `w_off - w_on` is the device width D
 - `R_on`, `R_off`: resistance at `w_on` and `w_off` (Ω)
 - `w_init`: initial state (m)
-- `window`: `:none` (default), `:joglekar` or `:kvatinsky` (see [`vteam_window`](@ref))
-- `p_window`: exponent of the Joglekar window
+- `window`: `:none` (default), `:joglekar`, `:biolek` or `:kvatinsky` (see [`vteam_window`](@ref))
+- `p_window`: exponent p of the Joglekar and Biolek windows
 - `a_on`, `a_off`, `w_c`: Kvatinsky window parameters (m), set for D = 3 nm
 """
 Base.@kwdef struct VTEAMParams
@@ -59,6 +59,17 @@ const VTEAM_RELTOL = 1e-8
 const VTEAM_ABSTOL = 1e-10
 
 """
+Width of the layer next to each bound, as a fraction of the state range, in
+which [`vteam_dwdt`](@ref) ramps a change toward that bound down to zero.
+1e-6 of a 3 nm device is 3 fm: physically nothing, numerically it keeps the
+right-hand side continuous.
+"""
+const VTEAM_BOUND_LAYER = 1e-6
+
+"Window functions accepted by [`VTEAMParams`](@ref)."
+const VTEAM_WINDOWS = (:none, :joglekar, :biolek, :kvatinsky)
+
+"""
     check_vteam_params(p::VTEAMParams)
 
 Throw an `ArgumentError` if `p` breaks the VTEAM sign convention or has an
@@ -73,8 +84,8 @@ function check_vteam_params(p::VTEAMParams)
         throw(ArgumentError("VTEAM needs w_on < w_off, got w_on = $(p.w_on), w_off = $(p.w_off)"))
     p.w_on <= p.w_init <= p.w_off ||
         throw(ArgumentError("w_init = $(p.w_init) is outside [w_on, w_off]"))
-    p.window in (:none, :joglekar, :kvatinsky) ||
-        throw(ArgumentError("unknown window $(repr(p.window)); use :none, :joglekar or :kvatinsky"))
+    p.window in VTEAM_WINDOWS ||
+        throw(ArgumentError("unknown window $(repr(p.window)); use one of $(VTEAM_WINDOWS)"))
     return p
 end
 
@@ -108,6 +119,12 @@ Window function for a change of state in `direction` (`:off` when w grows,
   This is `window_type = 0` in `memristor.va`.
 - `:joglekar`: the same Joglekar window in both directions. It is zero at both
   bounds, so a state that reaches a bound can never leave it.
+  This is `window_type = 1` in `memristor.va`.
+- `:biolek`: Biolek window, f = 1 - (x - stp(-dx))^(2p) with x normalized to
+  [0, 1]. It is zero at the bound the state moves toward and one at the bound
+  it leaves, so unlike Joglekar it does not lock at a bound.
+  This is `window_type = 2` in `memristor.va` (which keys on the sign of the
+  current; with the linear I-V relation that is the sign of dw).
 - `:kvatinsky`: the direction-dependent window of the paper,
   f_off(w) = exp(-exp((w - a_off)/w_c)) and f_on(w) = exp(-exp(-(w - a_on)/w_c)).
   This is `window_type = 5` in `memristor.va`.
@@ -118,6 +135,8 @@ function vteam_window(w::Real, direction::Symbol, p::VTEAMParams)
         return one(wc)
     elseif p.window === :joglekar
         return window_joglekar(wc, p.w_on, p.w_off, p.p_window)
+    elseif p.window === :biolek
+        return window_biolek(wc, p.w_on, p.w_off, direction === :off ? 1.0 : -1.0, p.p_window)
     elseif p.window === :kvatinsky
         if direction === :off
             return exp(-exp((wc - p.a_off) / p.w_c))
@@ -137,7 +156,11 @@ State derivative dw/dt (m/s) at voltage `V` and state `w`, paper Eq. (3):
           = 0                                        if v_on <= V <= v_off
           = k_on  (V/v_on  - 1)^alpha_on  f_on(w)    if V < v_on < 0
 
-A state at a bound is not pushed past it.
+Within [`VTEAM_BOUND_LAYER`](@ref) of a bound (as a fraction of the state
+range), a change toward that bound is scaled linearly down to zero at the
+bound, so the state never passes it. A plain cutoff (dw = 0 exactly at the
+bound) makes the right-hand side discontinuous; the solver then chatters at the
+bound and stalls (seen at cycle ~3900 of a 1 MHz sine, and earlier at 50 MHz).
 """
 function vteam_dwdt(V::Real, w::Real, p::VTEAMParams)
     T = promote_type(typeof(V), typeof(w), Float64)
@@ -148,10 +171,12 @@ function vteam_dwdt(V::Real, w::Real, p::VTEAMParams)
     else
         return zero(T)
     end
-    if (w >= p.w_off && dw > 0) || (w <= p.w_on && dw < 0)
-        return zero(T)
+    delta = VTEAM_BOUND_LAYER * (p.w_off - p.w_on)
+    if dw > 0
+        return dw * clamp((p.w_off - w) / delta, 0, 1)
+    else
+        return dw * clamp((w - p.w_on) / delta, 0, 1)
     end
-    return dw
 end
 
 """
@@ -178,11 +203,21 @@ voltage `V`, current `I` and resistance `R`.
 
 Keyword arguments: `solver` (default `Rodas5P()`), `reltol` and `abstol`
 (default [`VTEAM_RELTOL`](@ref) and `VTEAM_ABSTOL`, on `x`), `saveat`
-(default 1000 points over `tspan`).
+(default 1000 points over `tspan`), `dtmax` (default `tspan` length / 1000).
+Any other keyword goes to `solve`.
+
+Skipped drive: wherever dx/dt = 0 (below threshold, or the state parked at a
+bound) the adaptive solver cannot see the drive coming and lengthens its
+steps. Without `dtmax` it can step over a pulse, or over a whole half-cycle of
+a sine (seen at 50 and 500 MHz), and the write silently does nothing. The
+default `dtmax` guards against drive features longer than 1/1000 of the run;
+for shorter pulses pass their edges as `tstops = [t_start, t_end]`, and for
+long runs (many cycles) pass a `dtmax` of a small fraction of the period.
+Check every write with [`assert_state_moved`](@ref).
 """
 function simulate_vteam(params::VTEAMParams, tspan::Tuple, voltage_func;
                         solver=Rodas5P(), abstol=VTEAM_ABSTOL, reltol=VTEAM_RELTOL,
-                        saveat=nothing)
+                        saveat=nothing, dtmax=(tspan[2] - tspan[1]) / 1000, kwargs...)
     p = check_vteam_params(params)
     L = p.w_off - p.w_on
     x0 = [(p.w_init - p.w_on) / L]
@@ -195,7 +230,7 @@ function simulate_vteam(params::VTEAMParams, tspan::Tuple, voltage_func;
         saveat = range(tspan[1], tspan[2], length=1000)
     end
 
-    sol = solve(prob, solver; abstol=abstol, reltol=reltol, saveat=saveat)
+    sol = solve(prob, solver; abstol=abstol, reltol=reltol, saveat=saveat, dtmax=dtmax, kwargs...)
 
     t = sol.t
     x = [s[1] for s in sol.u]
@@ -205,4 +240,55 @@ function simulate_vteam(params::VTEAMParams, tspan::Tuple, voltage_func;
     I = V ./ R
 
     return (sol=sol, t=t, w=w, x=x, V=V, I=I, R=R)
+end
+
+"""
+    state_swing(r)
+
+Range `maximum - minimum` of the normalized state over a simulation result:
+`r.x` for [`simulate_vteam`](@ref), `r.w` (already in [0, 1]) for
+[`simulate_memristor`](@ref). Uses the saved points only.
+"""
+state_swing(r) = state_swing(hasproperty(r, :x) ? r.x : r.w)
+state_swing(x::AbstractVector{<:Real}) = maximum(x) - minimum(x)
+
+"""
+    assert_state_moved(r; min_dx = 1e-3)
+
+Return [`state_swing`](@ref)`(r)` if the state moved by at least `min_dx`
+(a fraction of the full state range), and throw otherwise.
+
+A write that does not move the state is a silent failure: the simulation
+succeeds, the device just stays a resistor at its initial value. This happens
+when the drive is below threshold, too short or too fast (the change per
+half-cycle scales as 1/f), or when the solver stepped over a short pulse.
+Call this after every simulated write.
+"""
+function assert_state_moved(r; min_dx::Real = 1e-3)
+    dx = state_swing(r)
+    dx >= min_dx || error("write did not move the state: swing = $(dx) < min_dx = $(min_dx). " *
+                          "The drive is below threshold, too short or too fast, or the solver " *
+                          "stepped over the pulse (pass its edges as tstops); the result is the " *
+                          "initial resistance.")
+    return dx
+end
+
+"""
+    ext, cb = state_extrema_tracker()
+
+A callback that records the minimum and maximum of the state over every
+accepted solver step into `ext = [min, max]`. Pass `callback = cb` to
+[`simulate_vteam`](@ref) or [`simulate_memristor`](@ref). Use it for long runs
+(e.g. 10^4 cycles), where saving every step would need gigabytes and `saveat`
+points can miss a short excursion between them.
+"""
+function state_extrema_tracker()
+    ext = [Inf, -Inf]
+    function track!(integ)
+        ext[1] = min(ext[1], integ.u[1])
+        ext[2] = max(ext[2], integ.u[1])
+        u_modified!(integ, false)
+    end
+    cb = DiscreteCallback((u, t, integ) -> true, track!; save_positions = (false, false))
+    return ext, cb
 end
