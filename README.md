@@ -7,7 +7,7 @@ This project provides a comprehensive analysis of memristors, resistive switchin
 
 ---
 
-## 📖 The Paper
+## The Paper
 
 The full document explores:
 - **Theoretical Foundations**: The "fourth circuit element" proposed by Leon Chua and the HP Labs physical realization.
@@ -16,14 +16,14 @@ The full document explores:
 - **Circuit Simulation & Modeling**: Device nonlinearity tradeoffs and Non-idealities such as IR Drop formulations and Read Noise.
 - **Large-Scale Simulation Framework**: Introducing custom-built Julia packages mapping abstract memristive models to robust Spice engines.
 
-## 🚀 Repository Structure
+## Repository Structure
 
 The source code, papers, and simulation examples are organized as follows:
 
 ```
 memristor-sota/
-├── MemristorODE/            # 📦 Pure-Julia ODE-based simulator
-├── XyceSim/                 # 📦 Julia interface for the parallel Xyce simulator
+├── MemristorODE/            # Pure-Julia ODE-based simulator
+├── XyceSim/                 # Julia interface for the parallel Xyce simulator
 │   └── models/              # Xyce device models (memristor.va Verilog-A source)
 ├── paper/                   # The paper: memristor-sota.qmd, figures/, bibliography, outputs
 └── archive/                 # Old drafts, backups and early experiments (not maintained)
@@ -31,7 +31,7 @@ memristor-sota/
 
 Render the paper from `paper/`: `quarto render memristor-sota.qmd`.
 
-## 🛠️ Simulation Frameworks
+## Simulation Frameworks
 
 This repository introduces a unified codebase for advanced scalable memristor simulation, written natively in Julia:
 
@@ -70,7 +70,7 @@ xbar = XyceSim.create_crossbar_array(32, 32)
 results = XyceSim.run_and_plot_crossbar(sim, xbar)
 ```
 
-## 📊 Key Results
+## Key Results
 
 ### Architecture Comparisons
 Using LTSpice formulations mapping passive (0T1R) against active selections (1T1R) which reduce sneak-path currents drastically while raising footprint sizes.
@@ -86,7 +86,7 @@ Simulation timings benchmarked for crossbar arrays demonstrate the efficiency of
 
 ![Scalability Benchmark](paper/figures/scalability_plot.png)
 
-## ⚡ Getting Started
+## Getting Started
 
 Ensure you have **Julia 1.11+** installed alongside Python frameworks if extracting metric plots externally.
 
@@ -106,7 +106,7 @@ julia -e 'using Pkg; Pkg.develop(path="XyceSim")'
 
 For executing GUI-based SPICE models directly, the `archive/memris-research/spice` folder contains localized Biolek model `.sub` implementations and `memristor.asy` schematic symbols for **LTSpice**.
 
-## 📝 Key References
+## Key References
 
 - L. Chua (1971). "Memristor—The missing circuit element." *IEEE Trans. Circuit Theory*
 - D. Strukov, et al. (2008). "The missing memristor found." *Nature*
