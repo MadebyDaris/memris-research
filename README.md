@@ -25,6 +25,7 @@ memristor-sota/
 ├── MemristorODE/            # Pure-Julia ODE-based simulator
 ├── XyceSim/                 # Julia interface for the parallel Xyce simulator
 │   └── models/              # Xyce device models (memristor.va Verilog-A source)
+├── examples/                # 13 Jyce/Xyce memristor & crossbar scripts + figures/
 ├── paper/                   # The paper: memristor-sota.qmd, figures/, bibliography, outputs
 └── archive/                 # Old drafts, backups and early experiments (not maintained)
 ```
@@ -85,6 +86,50 @@ Wire resistance poses significant voltage attention in larger arrays (the "IR dr
 Simulation timings benchmarked for crossbar arrays demonstrate the efficiency of our pure-Julia IR analytical approach against traditional formulations:
 
 ![Scalability Benchmark](paper/figures/scalability_plot.png)
+
+## Jyce Examples Gallery
+
+The [`examples/`](examples/) directory contains 13 standalone Julia scripts using **Jyce** (with Xyce) covering device physics, crossbar architectures, array size scaling, non-idealities, in-memory computing, high-frequency parasitics, and cross-validation against `MemristorODE`. See [`examples/README.md`](examples/README.md) for full details.
+
+```bash
+# Run all 13 examples and regenerate all figures
+julia --project=scripts examples/run_all.jl
+```
+
+### Single Memristor & Device Physics
+
+- **Frequency scaling** ([`01_single_memristor_frequency.jl`](examples/01_single_memristor_frequency.jl)) — Pinched hysteresis loops across 0.5–25 Hz, `1/f` loop-area collapse, state `x(t)`, and resistance `R(t)`.
+  ![Pinched Hysteresis vs Frequency](examples/figures/01_pinched_hysteresis_freq.png)
+- **Window functions & initial state** ([`02_memristor_window_and_init_states.jl`](examples/02_memristor_window_and_init_states.jl)) — Joglekar, Biolek, and linear windows plus an initial-resistance `Rinit` sweep.
+  ![Memristor Windows and Initial States](examples/figures/02_windows_and_rinit.png)
+- **Synaptic LTP/LTD plasticity** ([`03_pulse_potentiation_depression.jl`](examples/03_pulse_potentiation_depression.jl)) — `PWL` SET/READ/RESET pulse trains on a voltage-threshold memristor with non-destructive sub-threshold reads.
+  ![Synaptic LTP/LTD Pulse Trains](examples/figures/03_synaptic_ltp_ltd.png)
+- **Composite topologies & signed bridge** ([`04_memristor_bridge_and_series_parallel.jl`](examples/04_memristor_bridge_and_series_parallel.jl)) — Single, series, anti-series (complementary), parallel, and 4-memristor Wheatstone-like bridge.
+  ![Composite Memristor Topologies](examples/figures/04_memristor_topologies.png)
+
+### Crossbar Architectures, Sizing & Parasitics
+
+- **Passive 0T1R sneak paths & bias schemes** ([`05_passive_crossbar_sneak_paths.jl`](examples/05_passive_crossbar_sneak_paths.jl)) — Grounded, floating, `V/2`, and `V/3` biasing across `2×2`–`32×32`, plus cell-current map and pattern blur.
+  ![Sneak Paths and Bias Schemes](examples/figures/05_sneak_paths_bias_schemes.png)
+- **0T1R vs 1T1R vs 1S1R comparison** ([`06_passive_vs_1t1r_vs_1s1r.jl`](examples/06_passive_vs_1t1r_vs_1s1r.jl)) — Single-cell selectivity, worst-case read margin, power vs size, and NMOS gate-voltage sweep.
+  ![Cell Architecture Comparison](examples/figures/06_arch_0t1r_1t1r_1s1r.png)
+- **Size, aspect ratio & wire-resistance scaling** ([`07_crossbar_size_ir_drop.jl`](examples/07_crossbar_size_ir_drop.jl)) — Square arrays (`4×4`–`64×64`), column current sag, fixed-area aspect ratios (`4×64` to `64×4`), and `r_w` sweep.
+  ![Crossbar Size and Aspect Ratio IR Drop](examples/figures/07_crossbar_size_ir_drop.png)
+- **Driver & sensing schemes** ([`08_crossbar_driver_schemes.jl`](examples/08_crossbar_driver_schemes.jl)) — Single-sided, dual-sided, and quad-sided routing on a `16×16` array with 2D cell-voltage maps.
+  ![Driver and Sensing Routing Schemes](examples/figures/08_driver_sensing_schemes.png)
+- **Dynamic memristor crossbar** ([`09_dynamic_memristor_crossbar.jl`](examples/09_dynamic_memristor_crossbar.jl)) — Half-select transient programming and row-by-row readout of a `3×3` threshold-memristor array.
+  ![Dynamic 3x3 Memristor Crossbar](examples/figures/09_dynamic_memristor_crossbar.png)
+- **AC parasitics & bandwidth vs size** ([`13_crossbar_ac_parasitics.jl`](examples/13_crossbar_ac_parasitics.jl)) — Bode magnitude and unwrapped phase, `-3 dB` bandwidth collapse, and step settling from `4×4` to `24×24`.
+  ![Crossbar AC Bandwidth and Step Response](examples/figures/13_crossbar_ac_bandwidth.png)
+
+### Applications, Reliability & Benchmarks
+
+- **In-memory Sobel edge detection** ([`10_mvm_image_convolution.jl`](examples/10_mvm_image_convolution.jl)) — Differential `9×6` crossbar convolution on a `24×24` image across `r_w = 0–250 Ω`.
+  ![In-Memory Crossbar Edge Detection](examples/figures/10_crossbar_edge_detection.png)
+- **Variability, stuck-at faults & quantization** ([`11_crossbar_variability_and_stuck_faults.jl`](examples/11_crossbar_variability_and_stuck_faults.jl)) — `16×16` Monte Carlo study of `σ_G`, SA0/SA1 faults, 1–6 bit precision, and finite on/off ratio.
+  ![Variability, Faults, Precision, and On/Off Ratio](examples/figures/11_variability_faults_quantization.png)
+- **Jyce (Xyce) vs `MemristorODE` benchmark** ([`12_jyce_vs_memristorode_benchmark.jl`](examples/12_jyce_vs_memristorode_benchmark.jl)) — Column-current parity, accuracy across linear/`sinh`/NMOS models, and runtime scaling up to `64×64`.
+  ![Jyce vs MemristorODE Benchmark](examples/figures/12_jyce_vs_memristorode.png)
 
 ## Getting Started
 
